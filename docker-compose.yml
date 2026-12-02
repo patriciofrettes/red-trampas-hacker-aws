@@ -1,0 +1,12 @@
+services:
+  honeypot:
+    build: .
+    container_name: honeypot-sensor
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "2222:2222"
+      - "2323:2323"
+    volumes:
+      - ./data:/app/data
