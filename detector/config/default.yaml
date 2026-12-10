@@ -1,0 +1,54 @@
+# Configuracion del agente (motor determinista + capa LLM opcional, v1.1).
+# Ver Plan_de_implementacion_Red_Global_de_Trampas_Hacker_v1.1, seccion 9.1.
+#
+# El LLM es asesor, nunca decisorio: no fija severidad, score, dedup_key,
+# umbrales ni alertas. Con enabled: false NO hay ninguna llamada de red.
+llm:
+  enabled: false
+  provider: ""        # TODO(humano): proveedor elegido y verificado
+  model: ""           # TODO(humano): modelo vigente del free tier
+  timeout_s: 8
+  max_calls_per_run: 10
+  use_cases: [explain_finding, daily_summary]
+  query_assistant_enabled: false   # el asistente de consulta queda tras su propio flag
+
+window_min: 60
+
+rules:
+  brute_force:
+    min_attempts: 20
+    max_distinct_users: 3
+    sev_medium: 20
+    sev_high: 100
+    sev_critical: 500
+    attack_technique: T1110.001
+  password_spraying:
+    min_users: 10
+    max_distinct_passwords: 3
+    dominant_password_ratio: 0.7
+    sev_medium: 10
+    sev_high: 30
+    attack_technique: T1110.003
+  credential_stuffing:
+    min_pairs: 10
+    unique_pair_ratio: 0.9
+    sev_medium: 10
+    sev_high: 50
+    attack_technique: T1110.004
+  campaign:
+    jaccard_threshold: 0.5
+    min_credentials: 5
+    min_ips: 5
+    generic_ratio: 0.3
+    sev_high_ips: 5
+    sev_critical_ips: 20
+    attack_technique: T1110
+  burst:
+    min_events: 100
+    sev_medium: 100
+    sev_high: 300
+    attack_technique: n/a
+  novelty:
+    min_attempts_credential: 5
+    min_attempts_asn: 20
+    attack_technique: n/a

@@ -67,7 +67,7 @@ def run_telnet_server(stop_event: threading.Event):
         while not stop_event.is_set():
             try:
                 client_sock, addr = server_sock.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             t = threading.Thread(
                 target=handle_telnet_connection,

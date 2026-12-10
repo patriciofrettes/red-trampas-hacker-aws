@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import boto3
@@ -59,7 +59,7 @@ def record_event(
     client_banner: str = "",
 ) -> dict:
     event = {
-        "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ts_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "instance_id": INSTANCE_ID,
         "src_ip": src_ip,
         "src_port": int(src_port),
@@ -79,6 +79,25 @@ def record_event(
     return event
 
 
+def _analyze_batch(events: list[dict]) -> None:
+    """Ejecuta el agente (detector + explicacion opcional) sobre el lote.
+
+    Es asesor: si falla, nunca interrumpe la captura ni la subida a S3.
+    """
+    try:
+        from agent.pipeline import analyze_events, write_report
+
+        report = analyze_events(events)
+        path = write_report(report)
+        summary = report.summary
+        print(
+            f"[AGENT] {summary['total']} hallazgos sobre {report.events_analyzed} "
+            f"eventos (LLM {'on' if report.llm_enabled else 'off'}) -> {path}"
+        )
+    except Exception as e:  # noqa: BLE001 - el agente no rompe el camino critico
+        print(f"[AGENT-ERROR] {e}")
+
+
 def flush_to_csv_and_s3() -> str | None:
     with _lock:
         if not BUFFER_FILE.exists() or BUFFER_FILE.stat().st_size == 0:
@@ -90,7 +109,7 @@ def flush_to_csv_and_s3() -> str | None:
     if not events:
         return None
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ts_str = now.strftime("%Y%m%dT%H%M%SZ")
     filename = f"lote_ataques_{ts_str}_{INSTANCE_ID}.csv"
     s3_key = f"batches/v1/{now.strftime('%Y/%m/%d')}/{filename}"
@@ -104,6 +123,8 @@ def flush_to_csv_and_s3() -> str | None:
         writer.writerows(events)
 
     print(f"[BATCH] CSV generado ({len(events)} eventos): {local_csv}")
+
+    _analyze_batch(events)
 
     if S3_BUCKET:
         kwargs = {"endpoint_url": S3_ENDPOINT_URL} if S3_ENDPOINT_URL else {}

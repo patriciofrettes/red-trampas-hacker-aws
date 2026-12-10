@@ -35,7 +35,7 @@ def run_ssh_server():
         while not stop_event.is_set():
             try:
                 client_sock, addr = server_sock.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             t = threading.Thread(
                 target=handle_connection,
