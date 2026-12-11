@@ -4,6 +4,7 @@ from urllib.parse import unquote_plus
 import psycopg2
 from etl_local import validate_and_transform, load_batch_to_postgres
 from geoip_local import load_local_geoip, enrich_dim_ips
+from enrich_ips import enrich_missing_ips
 
 
 def get_db_connection():
@@ -79,12 +80,18 @@ def lambda_handler(event, context):
         batch_id = load_batch_to_postgres(conn, key, parsed)
         geoip_map = load_local_geoip(geoip_path)
         enrich_dim_ips(conn, geoip_map)
+
+        ips_enriched = 0
+        if os.environ.get("ENABLE_ONLINE_GEOIP", "true").lower() == "true":
+            ips_enriched = enrich_missing_ips(conn, timeout=4)
+
         return {
             "statusCode": 200,
             "batch_id": batch_id,
             "rows_read": parsed["rows_read"],
             "rows_valid": len(parsed["valid_rows"]),
             "rows_rejected": len(parsed["rejected_rows"]),
+            "ips_enriched": ips_enriched,
         }
     finally:
         conn.close()
