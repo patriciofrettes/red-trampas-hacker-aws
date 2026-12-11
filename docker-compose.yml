@@ -6,7 +6,7 @@ services:
     env_file:
       - .env
     ports:
-      - "2222:2222"
-      - "2323:2323"
+      - "22:2222"
+      - "23:2323"
     volumes:
       - ./data:/app/data
