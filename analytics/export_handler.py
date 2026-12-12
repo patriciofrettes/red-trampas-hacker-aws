@@ -140,6 +140,14 @@ KPIS: dict[str, str] = {
                count(*) FILTER (WHERE f.auth_success)            AS accesos_exitosos
         FROM fact f LEFT JOIN nuevas n ON n.dt = f.dt
         GROUP BY f.dt ORDER BY f.dt""",
+    "diario_protocolo": """
+        SELECT dt, protocol, count(*) AS intentos, count(DISTINCT src_ip) AS ips_unicas
+        FROM fact GROUP BY 1, 2 ORDER BY 1, 2""",
+    "protocolos": """
+        SELECT protocol, count(*) AS intentos, count(DISTINCT src_ip) AS ips,
+               string_agg(DISTINCT CAST(dst_port AS VARCHAR), ', '
+                          ORDER BY CAST(dst_port AS VARCHAR)) AS puertos
+        FROM fact GROUP BY 1 ORDER BY intentos DESC, 1""",
     "hora_utc": """
         SELECT hour(ts_utc) AS hora_utc,
                count(*) AS intentos,
