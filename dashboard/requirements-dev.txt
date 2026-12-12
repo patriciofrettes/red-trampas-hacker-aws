@@ -1,0 +1,3 @@
+# Para generar KPI locales con dashboard/generar_kpi_local.py
+-r requirements.txt
+duckdb

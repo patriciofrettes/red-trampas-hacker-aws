@@ -14,3 +14,6 @@ data/
 # Empaquetado de la Lambda export
 analytics/build/
 analytics/layer_export.zip
+
+# KPI locales del dashboard (contienen IPs de atacantes)
+dashboard/kpi_local/
