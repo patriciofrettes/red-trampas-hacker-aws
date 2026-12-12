@@ -1,13 +1,13 @@
 """Lambda de exportación: RDS PostgreSQL (transaccional) -> Parquet en S3 (analítica) + tablas KPI.
 
 Flujo de cada ejecución (disparada por EventBridge una vez por día):
-  1. Lee de threat_intel los eventos de los últimos EXPORT_LOOKBACK_DAYS días
+1. Lee de threat_intel los eventos de los últimos EXPORT_LOOKBACK_DAYS días
      (o toda la historia con el evento {"full": true}) y las dimensiones completas.
-  2. Escribe Parquet particionado por día:
+2. Escribe Parquet particionado por día:
         <prefix>/fact_attacks/dt=AAAA-MM-DD/part-0.parquet
         <prefix>/dim_ips/part-0.parquet, dim_credentials/, etl_batches/, findings/
      Volver a exportar un día lo sobrescribe: la ejecución es idempotente.
-  3. Con DuckDB sobre todo el lake calcula las tablas KPI y las sube como
+3. Con DuckDB sobre todo el lake calcula las tablas KPI y las sube como
         <prefix>/kpi/kpi_<nombre>.parquet  (capa analítica)
         <prefix>/kpi/kpi_<nombre>.json     (para el dashboard estático)
 
@@ -417,9 +417,10 @@ def lambda_handler(event, context):
     lake, salida = WORK_DIR / "lake", WORK_DIR / "kpi"
     lake.mkdir(parents=True)
 
-    con = duckdb.connect(config={"home_directory": str(WORK_DIR),
-                                 "autoinstall_known_extensions": False})
+    con = duckdb.connect()
     try:
+        con.execute(f"SET home_directory = {_lit(str(WORK_DIR))}")
+        con.execute("SET autoinstall_known_extensions = false")
         export = exportar(con, lake, full)
         bajados = 0
         if BUCKET:
