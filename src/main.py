@@ -6,7 +6,7 @@ import time
 
 from dotenv import load_dotenv
 
-from honeypot_ssh import HOST, SSH_PORT, get_or_create_host_key, handle_connection
+from honeypot_ssh import HOST, SSH_PORT, get_or_create_host_keys, handle_connection
 from honeypot_telnet import run_telnet_server
 from writer_uploader import flush_to_csv_and_s3
 
@@ -22,14 +22,15 @@ def handle_sigint(signum, frame):
 
 
 def run_ssh_server():
-    host_key = get_or_create_host_key()
+    host_keys = get_or_create_host_keys()
     server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server_sock.bind((HOST, SSH_PORT))
     server_sock.listen(100)
     server_sock.settimeout(1.0)
 
-    print(f"[HONEYPOT] Escuchando SSH real en {HOST}:{SSH_PORT}...")
+    key_names = ", ".join(k.get_name() for k in host_keys)
+    print(f"[HONEYPOT] Escuchando SSH real en {HOST}:{SSH_PORT} (claves: {key_names})...")
 
     try:
         while not stop_event.is_set():
@@ -39,7 +40,7 @@ def run_ssh_server():
                 continue
             t = threading.Thread(
                 target=handle_connection,
-                args=(client_sock, addr, host_key),
+                args=(client_sock, addr, host_keys),
                 daemon=True,
             )
             t.start()
