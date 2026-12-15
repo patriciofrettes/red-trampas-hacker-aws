@@ -15,21 +15,49 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pandas as pd
-import streamlit as st
+
+try:
+    import streamlit as st
+except Exception:  # permite ejecutar tests/utilidades sin Streamlit
+    st = None
+
 
 BUCKET = os.environ.get("ANALYTICS_BUCKET", "").strip()
 PREFIX = os.environ.get("ANALYTICS_PREFIX", "analytics").strip("/")
 KPI_DIR = Path(os.environ.get("KPI_DIR", Path(__file__).resolve().parent / "kpi_local"))
 FAIL2BAN_DESDE = date.fromisoformat(os.environ.get("FAIL2BAN_DESDE", "2026-10-23"))
+STALE_HOURS = int(os.environ.get("ANALYTICS_STALE_HOURS", "36"))
 
 # La Lambda corre una vez por día: 5 minutos de caché alcanzan y ahorran lecturas de S3.
 TTL_S = 300
 
 PROTOCOLOS = {"SSH": "SSH", "TELNET": "Telnet"}
+
+COLUMNAS_ESPERADAS: dict[str, list[str]] = {
+    "kpi_resumen": ["intentos", "ips_unicas", "mediana_intentos_dia", "dias_con_actividad",
+                    "primer_evento_utc", "ultimo_evento_utc", "latencia_ingesta_mediana_s",
+                    "latencia_ingesta_max_s", "accesos_exitosos"],
+    "kpi_diario": ["dt", "intentos", "ips_unicas", "ips_nuevas"],
+    "kpi_diario_protocolo": ["dt", "protocol", "intentos", "ips_unicas"],
+    "kpi_hora_utc": ["hora_utc", "intentos"],
+    "kpi_concentracion": ["metrica", "ips", "share_intentos"],
+    "kpi_redes_24": ["red", "intentos", "ips", "dias_activos", "share_intentos"],
+    "kpi_top_ips": ["src_ip", "intentos", "dias_activos", "protocolos",
+                    "primer_evento_utc", "ultimo_evento_utc", "country_code"],
+    "kpi_persistencia": ["rango", "ips"],
+    "kpi_paises": ["country_code", "country_name", "intentos", "ips"],
+    "kpi_asn": ["asn", "org", "intentos", "ips"],
+    "kpi_protocolos": ["protocol", "intentos", "ips", "puertos"],
+    "kpi_usuarios": ["username", "intentos", "ips"],
+    "kpi_credenciales": ["username", "password", "intentos", "ips"],
+    "kpi_clientes_ssh": ["client_banner", "intentos", "ips"],
+    "kpi_pipeline": ["dt", "lotes", "lotes_fallidos", "filas_leidas", "filas_validas", "filas_rechazadas"],
+    "kpi_hallazgos": ["dt", "detector_name", "severity", "hallazgos"],
+}
 
 
 def origen() -> str:
@@ -40,37 +68,108 @@ def nombre_protocolo(protocolo: str) -> str:
     return PROTOCOLOS.get(str(protocolo).upper(), str(protocolo))
 
 
-@st.cache_resource
+def _cache_data(**kwargs):
+    def deco(fn):
+        if st is None:
+            return fn
+        return st.cache_data(**kwargs)(fn)
+    return deco
+
+
+def _cache_resource(fn):
+    if st is None:
+        return fn
+    return st.cache_resource(fn)
+
+
+@_cache_resource
 def _s3():
     import boto3
 
     return boto3.client("s3")
 
 
-@st.cache_data(ttl=TTL_S, show_spinner=False)
-def leer(nombre: str):
-    """Contenido de kpi/<nombre>.json, o None si la Lambda no lo generó."""
-    archivo = f"{nombre}.json"
-    if BUCKET:
-        from botocore.exceptions import ClientError
+@_cache_data(ttl=TTL_S, show_spinner=False)
+def _leer_s3(archivo: str):
+    from botocore.exceptions import BotoCoreError, ClientError
 
-        try:
-            obj = _s3().get_object(Bucket=BUCKET, Key=f"{PREFIX}/kpi/{archivo}")
-        except ClientError as e:
-            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
-                return None
-            raise
-        return json.loads(obj["Body"].read())
-    ruta = KPI_DIR / archivo
-    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+    try:
+        obj = _s3().get_object(Bucket=BUCKET, Key=f"{PREFIX}/kpi/{archivo}")
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code")
+        if code in ("NoSuchKey", "404", "AccessDenied"):
+            return None
+        raise
+    except BotoCoreError:
+        return None
+    return json.loads(obj["Body"].read())
+
+
+def leer(nombre: str):
+    """Contenido de kpi/<nombre>.json, o None si no existe/no es legible."""
+    archivo = f"{nombre}.json"
+    try:
+        if BUCKET:
+            return _leer_s3(archivo)
+        ruta = KPI_DIR / archivo
+        return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+    except Exception:
+        return None
+
+
+def asegurar_columnas(df: pd.DataFrame, nombre: str) -> pd.DataFrame:
+    esperadas = COLUMNAS_ESPERADAS.get(f"kpi_{nombre}", [])
+    for col in esperadas:
+        if col not in df.columns:
+            df[col] = pd.NA
+    return df
 
 
 def tabla(nombre: str, fechas: tuple[str, ...] = ()) -> pd.DataFrame:
-    df = pd.DataFrame(leer(f"kpi_{nombre}") or [])
+    datos = leer(f"kpi_{nombre}") or []
+    if isinstance(datos, dict):
+        datos = datos.get("data", [])
+    if not isinstance(datos, list):
+        datos = []
+    df = pd.DataFrame(datos)
+    df = asegurar_columnas(df, nombre)
     for col in fechas:
-        if col in df:
-            df[col] = pd.to_datetime(df[col])
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], errors="coerce")
     return df
+
+
+def estado_datos(manifiesto: dict) -> dict:
+    generado = manifiesto.get("generado_utc")
+    ts = pd.to_datetime(generado, errors="coerce", utc=True)
+    edad_h = None
+    if pd.notna(ts):
+        edad_h = (datetime.now(UTC) - ts.to_pydatetime()).total_seconds() / 3600
+    return {
+        "generado_utc": ts,
+        "edad_horas": edad_h,
+        "stale": edad_h is None or edad_h > STALE_HOURS,
+        "umbral_horas": STALE_HOURS,
+    }
+
+
+def filtrar_por_fechas(df: pd.DataFrame, desde: date | None, hasta: date | None, col: str = "dt") -> pd.DataFrame:
+    if df.empty or col not in df.columns:
+        return df
+    out = df.copy()
+    serie = pd.to_datetime(out[col], errors="coerce")
+    if desde:
+        out = out[serie >= pd.Timestamp(desde)]
+        serie = pd.to_datetime(out[col], errors="coerce")
+    if hasta:
+        out = out[serie <= pd.Timestamp(hasta) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)]
+    return out
+
+
+def filtrar_protocolo(df: pd.DataFrame, protocolos: list[str], col: str = "protocol") -> pd.DataFrame:
+    if df.empty or not protocolos or col not in df.columns:
+        return df
+    return df[df[col].isin(protocolos)]
 
 
 def comparar_fail2ban(diario_protocolo: pd.DataFrame, diario: pd.DataFrame) -> dict | None:
@@ -79,34 +178,40 @@ def comparar_fail2ban(diario_protocolo: pd.DataFrame, diario: pd.DataFrame) -> d
     Usa solo SSH si existe kpi_diario_protocolo; si no, todos los protocolos.
     El día de la activación queda afuera porque mezcla los dos regímenes.
     """
-    if not diario_protocolo.empty:
+    if not diario_protocolo.empty and "protocol" in diario_protocolo.columns:
         base = diario_protocolo[diario_protocolo["protocol"] == "SSH"]
         alcance = "SSH"
     else:
         base = diario
         alcance = "todos los protocolos"
-    if base.empty:
+    if base.empty or "dt" not in base.columns:
         return None
 
     hito = pd.Timestamp(FAIL2BAN_DESDE)
+    base = base.copy()
+    base["dt"] = pd.to_datetime(base["dt"], errors="coerce")
+    base["intentos"] = pd.to_numeric(base.get("intentos"), errors="coerce")
+    base["ips_unicas"] = pd.to_numeric(base.get("ips_unicas"), errors="coerce")
+    base = base.dropna(subset=["dt", "intentos", "ips_unicas"])
     tramos = {"antes": base[base["dt"] < hito], "despues": base[base["dt"] > hito]}
     if any(t.empty for t in tramos.values()):
         return None
 
     resultado = {"alcance": alcance, "hito": hito}
     for clave, t in tramos.items():
+        ips_total = t["ips_unicas"].sum()
         resultado[clave] = {
             "desde": t["dt"].min(),
             "hasta": t["dt"].max(),
             "intentos_dia": t["intentos"].mean(),
             "ips_dia": t["ips_unicas"].mean(),
             # intentos por IP y por día: total de intentos sobre total de pares (IP, día)
-            "intentos_ip": t["intentos"].sum() / t["ips_unicas"].sum(),
+            "intentos_ip": (t["intentos"].sum() / ips_total) if ips_total else float("nan"),
         }
     a, d = resultado["antes"], resultado["despues"]
-    resultado["cambio_intentos"] = d["intentos_dia"] / a["intentos_dia"] - 1
-    resultado["cambio_ips"] = d["ips_dia"] / a["ips_dia"] - 1
-    resultado["cambio_intentos_ip"] = d["intentos_ip"] / a["intentos_ip"] - 1
+    resultado["cambio_intentos"] = (d["intentos_dia"] / a["intentos_dia"] - 1) if a["intentos_dia"] else None
+    resultado["cambio_ips"] = (d["ips_dia"] / a["ips_dia"] - 1) if a["ips_dia"] else None
+    resultado["cambio_intentos_ip"] = (d["intentos_ip"] / a["intentos_ip"] - 1) if a["intentos_ip"] else None
     return resultado
 
 

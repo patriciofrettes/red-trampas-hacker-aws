@@ -85,7 +85,8 @@ if not resumen:
     st.error(f"No se encontraron tablas KPI en `{d.origen()}`. "
              "Revisá ANALYTICS_BUCKET o generá los datos locales (ver dashboard/README.md).")
     st.stop()
-r = resumen[0]
+r = resumen[0] if isinstance(resumen, list) else resumen
+estado = d.estado_datos(manifiesto)
 
 diario = d.tabla("diario", ("dt",))
 diario_protocolo = d.tabla("diario_protocolo", ("dt",))
@@ -105,28 +106,65 @@ clientes = d.tabla("clientes_ssh")
 pipeline = d.tabla("pipeline", ("dt",))
 hallazgos = d.tabla("hallazgos", ("dt",))
 
-comp = d.comparar_fail2ban(diario_protocolo, diario)
-conc = {fila["metrica"]: fila for fila in concentracion.to_dict("records")}
-
 
 # --- barra lateral -------------------------------------------------------------
 
 with st.sidebar:
     st.markdown("### Fuente de datos")
     st.caption(f"`{d.origen()}`")
-    if manifiesto:
-        generado = pd.Timestamp(manifiesto["generado_utc"])
-        st.markdown(f"**Última exportación:** {generado:%d/%m/%Y %H:%M} UTC")
-        excluidas = manifiesto.get("ips_excluidas") or []
-        if excluidas:
-            st.markdown(f"**IPs del equipo excluidas:** {len(excluidas)}")
+    if pd.notna(estado["generado_utc"]):
+        st.markdown(f"**Última exportación:** {estado['generado_utc']:%d/%m/%Y %H:%M} UTC")
+    if estado["stale"]:
+        horas = d.decimal(estado["edad_horas"], 1) if estado["edad_horas"] is not None else "—"
+        st.warning(f"Datos desactualizados ({horas} h). Umbral: {estado['umbral_horas']} h.")
+    excluidas = manifiesto.get("ips_excluidas") or []
+    if excluidas:
+        st.markdown(f"**IPs del equipo excluidas:** {len(excluidas)}")
     st.markdown(f"**fail2ban activado:** {d.FAIL2BAN_DESDE:%d/%m/%Y}")
+
+    st.divider()
+    st.markdown("### Filtros")
+    fechas = pd.concat([diario.get("dt", pd.Series(dtype='datetime64[ns]')),
+                        diario_protocolo.get("dt", pd.Series(dtype='datetime64[ns]'))]).dropna()
+    if not fechas.empty:
+        dmin, dmax = fechas.min().date(), fechas.max().date()
+        rango = st.date_input("Rango de fechas", value=(dmin, dmax), min_value=dmin, max_value=dmax)
+    else:
+        rango = ()
+    desde = rango[0] if isinstance(rango, (list, tuple)) and len(rango) >= 1 else None
+    hasta = rango[1] if isinstance(rango, (list, tuple)) and len(rango) >= 2 else desde
+
+    opciones_proto = sorted({p for p in diario_protocolo.get("protocol", pd.Series(dtype=str)).dropna().unique()} |
+                            {p for p in protocolos.get("protocol", pd.Series(dtype=str)).dropna().unique()})
+    proto_sel = st.multiselect("Protocolos", opciones_proto, default=opciones_proto, format_func=d.nombre_protocolo)
+
     if st.button("Actualizar datos", width="stretch"):
         st.cache_data.clear()
         st.rerun()
     st.divider()
     st.caption("El dashboard lee solo la capa analítica (Parquet/JSON en S3) que genera la "
                "Lambda export a partir de RDS. Las tablas se recalculan una vez por día.")
+
+# aplicar filtros
+proto_sel_norm = proto_sel or opciones_proto
+diario_f = d.filtrar_por_fechas(diario, desde, hasta)
+diario_protocolo_f = d.filtrar_protocolo(d.filtrar_por_fechas(diario_protocolo, desde, hasta), proto_sel_norm)
+pipeline_f = d.filtrar_por_fechas(pipeline, desde, hasta)
+hallazgos_f = d.filtrar_por_fechas(hallazgos, desde, hasta)
+if "protocolos" in top_ips.columns and proto_sel_norm and set(proto_sel_norm) != set(opciones_proto):
+    mask = top_ips["protocolos"].fillna("").apply(lambda s: any(p in str(s) for p in proto_sel_norm))
+    top_ips_f = top_ips[mask]
+else:
+    top_ips_f = top_ips
+# rearmar diario agregado si hay filtro de protocolo
+if not diario_protocolo_f.empty and proto_sel_norm != opciones_proto:
+    diario_f = (diario_protocolo_f.groupby("dt", as_index=False)
+                .agg(intentos=("intentos", "sum"), ips_unicas=("ips_unicas", "sum")))
+    if not diario.empty and "ips_nuevas" in diario.columns:
+        diario_f = diario_f.merge(diario[["dt", "ips_nuevas"]], on="dt", how="left")
+
+comp = d.comparar_fail2ban(diario_protocolo_f, diario_f)
+conc = {fila["metrica"]: fila for fila in concentracion.to_dict("records")} if not concentracion.empty else {}
 
 
 # --- encabezado ----------------------------------------------------------------
@@ -429,9 +467,10 @@ with tab_pipe:
     ]
     fila_tarjetas(tarjetas)
 
-    if not pipeline.empty:
-        fig = go.Figure(go.Bar(x=pipeline["dt"], y=pipeline["filas_validas"], marker_color=e.AZUL,
-                               customdata=pipeline[["lotes", "filas_rechazadas"]],
+    if not pipeline_f.empty:
+        cols = [c for c in ["lotes", "filas_rechazadas"] if c in pipeline_f.columns]
+        fig = go.Figure(go.Bar(x=pipeline_f["dt"], y=pipeline_f.get("filas_validas"), marker_color=e.AZUL,
+                               customdata=pipeline_f[cols] if cols else None,
                                hovertemplate="%{x|%d/%m/%Y}<br>%{y:,.0f} filas válidas<br>"
                                              "%{customdata[0]} lotes · %{customdata[1]} rechazadas"
                                              "<extra></extra>"))
