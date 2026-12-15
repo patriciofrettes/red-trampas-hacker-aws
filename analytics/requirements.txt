@@ -1,0 +1,3 @@
+# Dependencias de la Lambda de exportación (boto3 ya viene en el runtime de Lambda).
+duckdb
+psycopg2-binary
