@@ -50,3 +50,22 @@ CREATE TABLE IF NOT EXISTS threat_intel.fact_attacks (
     client_banner  TEXT,
     created_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS threat_intel.findings (
+    finding_id          BIGSERIAL PRIMARY KEY,
+    external_finding_id TEXT NOT NULL UNIQUE,
+    detector_name       TEXT NOT NULL,
+    severity            TEXT NOT NULL,
+    src_ip              INET,
+    protocol            TEXT,
+    title               TEXT,
+    event_count         INTEGER NOT NULL DEFAULT 0,
+    window_start_utc    TIMESTAMPTZ,
+    window_end_utc      TIMESTAMPTZ,
+    evidence            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    explanation         TEXT,
+    created_at_utc      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_findings_created_at ON threat_intel.findings (created_at_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_findings_detector ON threat_intel.findings (detector_name, severity);

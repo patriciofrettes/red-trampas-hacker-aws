@@ -13,6 +13,21 @@ from agent.config import AgentConfig, load_config
 from agent.detectors import Finding, run_all_detectors
 
 
+def hallazgos_kpi(report: AgentReport) -> list[dict[str, Any]]:
+    """Convierte hallazgos a filas kpi_hallazgos (compatible con dashboard/export)."""
+    rows: dict[tuple[str, str, str], int] = {}
+    for f in report.findings:
+        dt = str(f.get("window_end") or report.window_end)[:10]
+        detector = str(f.get("detector", "unknown"))
+        severity = str(f.get("severidad", "low"))
+        key = (dt, detector, severity)
+        rows[key] = rows.get(key, 0) + 1
+    return [
+        {"dt": dt, "detector_name": detector, "severity": severity, "hallazgos": count}
+        for (dt, detector, severity), count in sorted(rows.items())
+    ]
+
+
 @dataclass
 class AgentReport:
     generated_at: str
@@ -96,4 +111,12 @@ def write_report(report: AgentReport, out_dir: str | Path | None = None) -> Path
         json.dumps(report.to_dict(), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    # salida para capa analitica/dashboard (sin PII)
+    kpi_path = directory / f"agent_kpi_hallazgos_{stamp}.json"
+    kpi_path.write_text(
+        json.dumps(hallazgos_kpi(report), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    latest = directory / "agent_kpi_hallazgos_latest.json"
+    latest.write_text(kpi_path.read_text(encoding="utf-8"), encoding="utf-8")
     return path
