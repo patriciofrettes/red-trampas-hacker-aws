@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-16T07:20:20Z",
+  "window_start": "2026-12-15T10:00:00Z",
+  "window_end": "2026-12-15T10:10:10Z",
+  "llm_enabled": false,
+  "events_analyzed": 40,
+  "findings": [
+    {
+      "detector": "password_spraying",
+      "tipo": "password_spraying",
+      "severidad": "medium",
+      "score": 24,
+      "entity_type": "ip",
+      "entity_key": "103.77.42.10",
+      "window_start": "2026-12-15T10:00:00Z",
+      "window_end": "2026-12-15T10:10:10Z",
+      "evidence": {
+        "attempts": 12,
+        "distinct_users": 12,
+        "distinct_passwords": 1,
+        "dominant_password_ratio": 1.0
+      },
+      "attack_technique": "T1110.003",
+      "dedup_key": "password_spraying:103.77.42.10:2026-12-15",
+      "explanation": {
+        "source": "template",
+        "text": "Hallazgo de tipo password_spraying (password_spraying) con severidad medium (score 24) sobre una entidad ip.\nRegla disparada: T1110.003.\nVentana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).\nEvidencia agregada: attempts=12, distinct_passwords=1, distinct_users=12, dominant_password_ratio=1.0.\nLa severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.",
+        "model": "",
+        "reason": "disabled"
+      }
+    },
+    {
+      "detector": "brute_force",
+      "tipo": "brute_force",
+      "severidad": "medium",
+      "score": 22,
+      "entity_type": "ip",
+      "entity_key": "185.220.101.5",
+      "window_start": "2026-12-15T10:00:00Z",
+      "window_end": "2026-12-15T10:10:10Z",
+      "evidence": {
+        "attempts": 22,
+        "distinct_users": 2
+      },
+      "attack_technique": "T1110.001",
+      "dedup_key": "brute_force:185.220.101.5:2026-12-15",
+      "explanation": {
+        "source": "template",
+        "text": "Hallazgo de tipo brute_force (brute_force) con severidad medium (score 22) sobre una entidad ip.\nRegla disparada: T1110.001.\nVentana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).\nEvidencia agregada: attempts=22, distinct_users=2.\nLa severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.",
+        "model": "",
+        "reason": "disabled"
+      }
+    },
+    {
+      "detector": "credential_stuffing",
+      "tipo": "credential_stuffing",
+      "severidad": "medium",
+      "score": 22,
+      "entity_type": "ip",
+      "entity_key": "185.220.101.5",
+      "window_start": "2026-12-15T10:00:00Z",
+      "window_end": "2026-12-15T10:10:10Z",
+      "evidence": {
+        "attempts": 22,
+        "unique_pairs": 22,
+        "unique_pair_ratio": 1.0
+      },
+      "attack_technique": "T1110.004",
+      "dedup_key": "credential_stuffing:185.220.101.5:2026-12-15",
+      "explanation": {
+        "source": "template",
+        "text": "Hallazgo de tipo credential_stuffing (credential_stuffing) con severidad medium (score 22) sobre una entidad ip.\nRegla disparada: T1110.004.\nVentana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).\nEvidencia agregada: attempts=22, unique_pair_ratio=1.0, unique_pairs=22.\nLa severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.",
+        "model": "",
+        "reason": "disabled"
+      }
+    },
+    {
+      "detector": "credential_stuffing",
+      "tipo": "credential_stuffing",
+      "severidad": "medium",
+      "score": 12,
+      "entity_type": "ip",
+      "entity_key": "103.77.42.10",
+      "window_start": "2026-12-15T10:00:00Z",
+      "window_end": "2026-12-15T10:10:10Z",
+      "evidence": {
+        "attempts": 12,
+        "unique_pairs": 12,
+        "unique_pair_ratio": 1.0
+      },
+      "attack_technique": "T1110.004",
+      "dedup_key": "credential_stuffing:103.77.42.10:2026-12-15",
+      "explanation": {
+        "source": "template",
+        "text": "Hallazgo de tipo credential_stuffing (credential_stuffing) con severidad medium (score 12) sobre una entidad ip.\nRegla disparada: T1110.004.\nVentana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).\nEvidencia agregada: attempts=12, unique_pair_ratio=1.0, unique_pairs=12.\nLa severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.",
+        "model": "",
+        "reason": "disabled"
+      }
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "by_severity": {
+      "medium": 4
+    },
+    "by_detector": {
+      "password_spraying": 1,
+      "brute_force": 1,
+      "credential_stuffing": 2
+    }
+  }
+}

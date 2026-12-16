@@ -1,0 +1,55 @@
+========================================================================
+DEMO - Red Global de Trampas Hacker / Agente de Detección
+========================================================================
+Eventos analizados: 40
+LLM habilitado:     False (modo seguro/offline)
+Ventana:            2026-12-15T10:00:00Z -> 2026-12-15T10:10:10Z
+Hallazgos totales:  4
+Por severidad:      {'medium': 4}
+Por detector:       {'password_spraying': 1, 'brute_force': 1, 'credential_stuffing': 2}
+------------------------------------------------------------------------
+[1] password_spraying | sev=medium score=24 | password_spraying
+    entidad: None=None
+    evidencia: {}
+    dedup_key: password_spraying:103.77.42.10:2026-12-15
+    explicacion: Hallazgo de tipo password_spraying (password_spraying) con severidad medium (score 24) sobre una entidad ip.
+Regla disparada: T1110.003.
+Ventana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).
+Evidencia agregada: attempts=12, distinct_passwords=1, distinct_users=12, dominant_password_ratio=1.0.
+La severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.
+
+[2] brute_force | sev=medium score=22 | brute_force
+    entidad: None=None
+    evidencia: {}
+    dedup_key: brute_force:185.220.101.5:2026-12-15
+    explicacion: Hallazgo de tipo brute_force (brute_force) con severidad medium (score 22) sobre una entidad ip.
+Regla disparada: T1110.001.
+Ventana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).
+Evidencia agregada: attempts=22, distinct_users=2.
+La severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.
+
+[3] credential_stuffing | sev=medium score=22 | credential_stuffing
+    entidad: None=None
+    evidencia: {}
+    dedup_key: credential_stuffing:185.220.101.5:2026-12-15
+    explicacion: Hallazgo de tipo credential_stuffing (credential_stuffing) con severidad medium (score 22) sobre una entidad ip.
+Regla disparada: T1110.004.
+Ventana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).
+Evidencia agregada: attempts=22, unique_pair_ratio=1.0, unique_pairs=22.
+La severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.
+
+[4] credential_stuffing | sev=medium score=12 | credential_stuffing
+    entidad: None=None
+    evidencia: {}
+    dedup_key: credential_stuffing:103.77.42.10:2026-12-15
+    explicacion: Hallazgo de tipo credential_stuffing (credential_stuffing) con severidad medium (score 12) sobre una entidad ip.
+Regla disparada: T1110.004.
+Ventana analizada: 2026-12-15T10:00:00Z a 2026-12-15T10:10:10Z (UTC).
+Evidencia agregada: attempts=12, unique_pair_ratio=1.0, unique_pairs=12.
+La severidad, el score y la deduplicacion los define el motor determinista; esta explicacion no altera la decision ni dispara alertas.
+
+Reporte guardado: /Users/patriciacodutti/Desktop/bootcamp/red-trampas-hacker-aws/docs/demo-agente/output/agent_report_demo.json
+KPI dashboard:    /Users/patriciacodutti/Desktop/bootcamp/red-trampas-hacker-aws/docs/demo-agente/output/kpi_hallazgos.json
+
+Mensaje clave: el motor determinista decide; el LLM (apagado) solo explicaría.
+No se envían credenciales/banners; la evidencia es agregada.

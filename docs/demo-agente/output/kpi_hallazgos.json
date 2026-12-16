@@ -1,0 +1,20 @@
+[
+  {
+    "dt": "2026-12-15",
+    "detector_name": "brute_force",
+    "severity": "medium",
+    "hallazgos": 1
+  },
+  {
+    "dt": "2026-12-15",
+    "detector_name": "credential_stuffing",
+    "severity": "medium",
+    "hallazgos": 2
+  },
+  {
+    "dt": "2026-12-15",
+    "detector_name": "password_spraying",
+    "severity": "medium",
+    "hallazgos": 1
+  }
+]
