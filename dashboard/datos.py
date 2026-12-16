@@ -105,16 +105,46 @@ def _leer_s3(archivo: str):
     return json.loads(obj["Body"].read())
 
 
+def _leer_local_fallback(nombre: str):
+    # fallback local: permite ver hallazgos generados por el agente sin export a S3/RDS
+    candidatos = [
+        KPI_DIR / f"{nombre}.json",
+        Path(__file__).resolve().parent.parent / "data" / "reports" / "agent_kpi_hallazgos_latest.json",
+        Path.cwd() / "data" / "reports" / "agent_kpi_hallazgos_latest.json",
+    ]
+    if nombre == "kpi_hallazgos":
+        for ruta in candidatos:
+            try:
+                if ruta.exists():
+                    data = json.loads(ruta.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and "findings" in data:
+                        # reporte completo -> convertir a filas KPI
+                        filas = {}
+                        for f in data.get("findings", []):
+                            dt = str(f.get("window_end") or data.get("window_end") or "")[:10]
+                            key = (dt, str(f.get("detector", "unknown")), str(f.get("severidad", "low")))
+                            filas[key] = filas.get(key, 0) + 1
+                        return [{"dt": k[0], "detector_name": k[1], "severity": k[2], "hallazgos": v}
+                                for k, v in sorted(filas.items())]
+                    return data
+            except Exception:
+                continue
+    return None
+
+
 def leer(nombre: str):
     """Contenido de kpi/<nombre>.json, o None si no existe/no es legible."""
     archivo = f"{nombre}.json"
     try:
         if BUCKET:
-            return _leer_s3(archivo)
+            data = _leer_s3(archivo)
+            return data if data is not None else _leer_local_fallback(nombre)
         ruta = KPI_DIR / archivo
-        return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+        if ruta.exists():
+            return json.loads(ruta.read_text(encoding="utf-8"))
+        return _leer_local_fallback(nombre)
     except Exception:
-        return None
+        return _leer_local_fallback(nombre)
 
 
 def asegurar_columnas(df: pd.DataFrame, nombre: str) -> pd.DataFrame:

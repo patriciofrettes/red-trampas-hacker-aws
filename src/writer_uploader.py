@@ -30,6 +30,7 @@ OUT_DIR = Path(os.getenv("CSV_OUT_DIR", "data/out"))
 INSTANCE_ID = os.getenv("EC2_INSTANCE_ID", "local-ec2-01")
 S3_BUCKET = os.getenv("S3_INGEST_BUCKET", "")
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+ANALYTICS_PREFIX = os.getenv("ANALYTICS_PREFIX", "analytics").strip("/")
 
 _lock = threading.Lock()
 
@@ -79,7 +80,23 @@ def record_event(
     return event
 
 
-def _analyze_batch(events: list[dict]) -> None:
+def _upload_agent_findings(report_path: Path, ts_str: str) -> None:
+    """Sube kpi_hallazgos del agente a la capa analítica (opcional)."""
+    if not S3_BUCKET:
+        return
+    kpi_path = report_path.with_name(report_path.name.replace("agent_report_", "agent_kpi_hallazgos_"))
+    if not kpi_path.exists():
+        return
+    kwargs = {"endpoint_url": S3_ENDPOINT_URL} if S3_ENDPOINT_URL else {}
+    s3 = boto3.client("s3", **kwargs)
+    base = f"{ANALYTICS_PREFIX}/kpi"
+    for key in (f"{base}/kpi_hallazgos.json", f"{base}/agent_kpi_hallazgos_{ts_str}.json"):
+        s3.upload_file(str(kpi_path), S3_BUCKET, key,
+                       ExtraArgs={"ContentType": "application/json", "CacheControl": "max-age=300"})
+    print(f"[S3-OK] hallazgos agente -> s3://{S3_BUCKET}/{base}/kpi_hallazgos.json")
+
+
+def _analyze_batch(events: list[dict], ts_str: str) -> None:
     """Ejecuta el agente (detector + explicacion opcional) sobre el lote.
 
     Es asesor: si falla, nunca interrumpe la captura ni la subida a S3.
@@ -94,6 +111,10 @@ def _analyze_batch(events: list[dict]) -> None:
             f"[AGENT] {summary['total']} hallazgos sobre {report.events_analyzed} "
             f"eventos (LLM {'on' if report.llm_enabled else 'off'}) -> {path}"
         )
+        try:
+            _upload_agent_findings(path, ts_str)
+        except Exception as e:  # noqa: BLE001
+            print(f"[AGENT-S3-ERROR] {e}")
     except Exception as e:  # noqa: BLE001 - el agente no rompe el camino critico
         print(f"[AGENT-ERROR] {e}")
 
@@ -124,7 +145,7 @@ def flush_to_csv_and_s3() -> str | None:
 
     print(f"[BATCH] CSV generado ({len(events)} eventos): {local_csv}")
 
-    _analyze_batch(events)
+    _analyze_batch(events, ts_str)
 
     if S3_BUCKET:
         kwargs = {"endpoint_url": S3_ENDPOINT_URL} if S3_ENDPOINT_URL else {}

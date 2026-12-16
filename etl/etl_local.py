@@ -1,7 +1,8 @@
 import csv
 import hashlib
 import ipaddress
-from datetime import datetime, timezone
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 CONTRACT_COLUMNS = [
@@ -32,8 +33,8 @@ def parse_utc_timestamp(raw_ts: str) -> datetime:
         val = val[:-1] + "+00:00"
     dt = datetime.fromisoformat(val)
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def parse_port(raw_port: str, field_name: str) -> int:
@@ -155,6 +156,62 @@ def validate_and_transform(input_csv: Path, rejects_dir: Path):
         "valid_rows": valid_rows,
         "rejected_rows": rejected_rows,
     }
+
+
+def upsert_findings(conn, findings: list[dict]) -> int:
+    """Inserta hallazgos del agente de forma idempotente (por external_finding_id)."""
+    if not findings:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS threat_intel.findings (
+                finding_id          BIGSERIAL PRIMARY KEY,
+                external_finding_id TEXT NOT NULL UNIQUE,
+                detector_name       TEXT NOT NULL,
+                severity            TEXT NOT NULL,
+                src_ip              INET,
+                protocol            TEXT,
+                title               TEXT,
+                event_count         INTEGER NOT NULL DEFAULT 0,
+                window_start_utc    TIMESTAMPTZ,
+                window_end_utc      TIMESTAMPTZ,
+                evidence            JSONB NOT NULL DEFAULT '{}'::jsonb,
+                explanation         TEXT,
+                created_at_utc      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        rows = []
+        for f in findings:
+            entidad = f.get("entidad") or {}
+            src_ip = entidad.get("value") if entidad.get("type") == "ip" else None
+            rows.append((
+                f.get("finding_id") or f.get("dedup_key"),
+                f.get("detector"),
+                f.get("severidad") or f.get("severity", "low"),
+                src_ip,
+                f.get("protocolo"),
+                f.get("titulo") or f.get("detector"),
+                int((f.get("evidencia") or {}).get("count") or f.get("event_count") or 0),
+                f.get("window_start"),
+                f.get("window_end"),
+                json.dumps(f.get("evidencia") or f.get("evidence") or {}, ensure_ascii=False),
+                ((f.get("explanation") or {}).get("text")),
+                f.get("window_end") or None,
+            ))
+        cur.executemany("""
+            INSERT INTO threat_intel.findings (
+                external_finding_id, detector_name, severity, src_ip, protocol, title,
+                event_count, window_start_utc, window_end_utc, evidence, explanation, created_at_utc
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,COALESCE(%s::timestamptz, NOW()))
+            ON CONFLICT (external_finding_id) DO UPDATE SET
+                severity = EXCLUDED.severity,
+                event_count = EXCLUDED.event_count,
+                window_end_utc = EXCLUDED.window_end_utc,
+                evidence = EXCLUDED.evidence,
+                explanation = COALESCE(EXCLUDED.explanation, threat_intel.findings.explanation)
+        """, rows)
+    conn.commit()
+    return len(rows)
 
 
 def load_batch_to_postgres(conn, source_file: str, parsed: dict):

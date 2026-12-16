@@ -1,10 +1,11 @@
 import os
 from pathlib import Path
 from urllib.parse import unquote_plus
+
 import psycopg2
-from etl_local import validate_and_transform, load_batch_to_postgres
-from geoip_local import load_local_geoip, enrich_dim_ips
 from enrich_ips import enrich_missing_ips
+from etl_local import load_batch_to_postgres, upsert_findings, validate_and_transform
+from geoip_local import enrich_dim_ips, load_local_geoip
 
 
 def get_db_connection():
@@ -85,6 +86,16 @@ def lambda_handler(event, context):
         if os.environ.get("ENABLE_ONLINE_GEOIP", "true").lower() == "true":
             ips_enriched = enrich_missing_ips(conn, timeout=4)
 
+        # agente: analiza lote y persiste hallazgos (best-effort, sin PII)
+        findings_count = 0
+        try:
+            from agent.pipeline import analyze_events
+
+            report = analyze_events(parsed["valid_rows"])
+            findings_count = upsert_findings(conn, report.findings)
+        except Exception as e:
+            print(f"[AGENT-ERROR] {e}")
+
         return {
             "statusCode": 200,
             "batch_id": batch_id,
@@ -92,6 +103,7 @@ def lambda_handler(event, context):
             "rows_valid": len(parsed["valid_rows"]),
             "rows_rejected": len(parsed["rejected_rows"]),
             "ips_enriched": ips_enriched,
+            "findings": findings_count,
         }
     finally:
         conn.close()
