@@ -6,9 +6,6 @@ mapeados a MITRE ATT&CK.
 
 Proyecto del Bootcamp Data & Cloud 5.0.
 
-**[Ver el dashboard](https://red-trampas-hacker-aws.streamlit.app/)** ·
-**[Demo del agente (video)](docs/demo-agente/demo-agente-funcionalidad.mp4)**
-
 ## Qué hace
 
 - **Captura** usuario, contraseña, IP, puerto y banner de cliente en SSH, y credenciales en Telnet. El SSH rechaza siempre la autenticación.
